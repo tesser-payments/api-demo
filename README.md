@@ -30,7 +30,10 @@ A run takes about 2 minutes per variant on Stellar. It exits with code 1 on the 
   - Storing the Circle key (step 1.5) registers it: `https://sandbox.tesserx.co/v1/webhooks/circle/<organization id>`.
   - To check it, call Circle's `GET /v1/notifications/subscriptions` with the same key. If it's missing, register it with `POST /v1/notifications/subscriptions`. The public API doesn't return the organization id, so get it from the Tesser team.
   - Several organizations can share one Circle account, but each needs its own subscription.
-- **For the Travel Rule E2E** (`e2e/inbound/simulate-travel-rule-inbound.test.ts`): the `notabene-travel-rule-inbound` feature flag and a Travel Rule VASP identity for your organization, both set up by Tesser. Without them the simulate call fails with `payments-3083` or `payments-3085`.
+- **For the Travel Rule E2E** (`e2e/inbound/simulate-travel-rule-inbound.test.ts`): a second Tesser organization, set up for Notabene, so that setup never touches the organization the other flows use. Its API key and signing key go in `.env.notabene.local` (see `.env.example`), and `bun run e2e:notabene` runs it. Tesser sets up three things, none of them through the API:
+  - the `notabene-travel-rule-inbound` feature flag for that organization (`payments-3083` without it)
+  - that organization's Travel Rule VASP identity (`payments-3085`)
+  - the simulator VASP in the environment, shared by every organization there (`payments-3084`)
 
 ## Quick start
 
@@ -149,12 +152,14 @@ On EVM networks, these sandbox addresses always get the same risk decision, so y
 bun run build:signer  # builds the Kotlin signer the managed wallet E2E uses (needs a JDK 17–23)
 bun test              # unit tests; the signer's tests run once it is built
 bun run e2e           # E2E tests in e2e/ against sandbox, with .env.local
+bun run e2e:notabene  # the Travel Rule E2E, in the Notabene organization, with .env.notabene.local
 bunx tsc --noEmit     # typecheck
 ```
 
 The E2E tests in `e2e/`, case by case, with what each checks and what's deliberately not covered: [e2e/README.md](e2e/README.md).
 
-- `wallets/`, `inbound/`, `payouts/`, `rebalances/`: one managed wallet per run, created with the latest Tesser Kotlin SDK, receives two inbounds and a simulated Travel Rule transfer (another, claiming the wrong beneficiary name, is refused), makes two payouts and rebalances USDC to the workspace's master wallet, each step signed with the SDK. Each run creates a new wallet, so the signing key can create and sign for any wallet in the workspace.
+- `wallets/`, `inbound/`, `payouts/`, `rebalances/`: one managed wallet per run, created with the latest Tesser Kotlin SDK, receives two inbounds, makes two payouts and rebalances USDC to the workspace's master wallet, each step signed with the SDK. Each run creates a new wallet, so the signing key can create and sign for any wallet in the workspace.
+- `inbound/simulate-travel-rule-inbound`, in the Notabene organization: that organization's own managed wallet for the run receives a simulated Travel Rule transfer, and another, claiming the wrong beneficiary name, is refused.
 
 ---
 
@@ -164,9 +169,10 @@ This repo also serves as an automated E2E test suite. The workflow (`.github/wor
 
 - `checks`: typecheck and unit tests.
 - `circle`, `managed-wallet` and `openfx`, in parallel once `checks` passes. `circle` runs `index.ts`. `managed-wallet` builds and tests the Kotlin signer, then runs the managed wallet flows (`bun run e2e`) one file after another. A broken SDK release fails only this job, but then none of its cases run. `openfx` swaps USD to USDC in the workspace's OpenFX ledger, then withdraws USDC to its bank account (`bun run e2e:openfx`).
+- `notabene`, once `managed-wallet` has ended, passed or failed: the Travel Rule E2E (`bun run e2e:notabene`) in the Notabene organization, with that organization's own credentials. An authorized Travel Rule transfer comes from the same faucet wallet as the managed wallet job's inbounds, and that wallet can't send two at once.
 - `report`: when any job failed, one Slack message with a section per failed job and its reason. Each failed job saves its reason, with its secrets redacted, as an artifact: GitHub drops job outputs that contain a secret's value.
 
-A full run lasts as long as the `openfx` job: a few minutes for the swap, then up to 30 for OpenFX to settle the bank transfer. Live runs queue, so a run waits for the one before it to finish.
+A full run lasts as long as the longer of `openfx` (a few minutes for the swap, then up to 30 for OpenFX to settle the bank transfer) and `managed-wallet` followed by `notabene`. Live runs queue, so a run waits for the one before it to finish.
 
 **Triggers:**
 
@@ -188,6 +194,11 @@ The E2E runs against staging, which the platform deploys from `main`, so a run f
 | `STAGING_SIGNING_PUBLIC_KEY` | The managed wallet E2E's signing key: the one the dashboard shows when you create an API key in the staging workspace |
 | `STAGING_SIGNING_PRIVATE_KEY` | Private half of that signing key |
 | `STAGING_SIGNING_ENCLAVE_ID` | The staging workspace's Turnkey sub-organization ID (the signing key's enclave ID) |
+| `STAGING_NOTABENE_TESSER_CLIENT_ID` | The Notabene organization's staging API client ID, for the `notabene` job |
+| `STAGING_NOTABENE_TESSER_CLIENT_SECRET` | Its client secret |
+| `STAGING_NOTABENE_SIGNING_PUBLIC_KEY` | The signing key the dashboard shows when you create that API key in the Notabene organization's staging workspace |
+| `STAGING_NOTABENE_SIGNING_PRIVATE_KEY` | Private half of that signing key |
+| `STAGING_NOTABENE_SIGNING_ENCLAVE_ID` | That workspace's Turnkey sub-organization ID (the signing key's enclave ID) |
 | `CIRCLE_API_KEY` | Circle Mint sandbox API key |
 | `BENEFICIARY_WALLET_ADDRESS` | Optional. Must match `PAYMENT_NETWORK` |
 | `ENABLE_VARIANTS` | Optional. `A`, `B`, or `BOTH` |
