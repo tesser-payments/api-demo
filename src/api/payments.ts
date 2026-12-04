@@ -106,19 +106,22 @@ export async function simulateInbound({
 /**
  * Sandbox only: a simulator VASP sends a Notabene Travel Rule transfer to the managed
  * wallet `toAccountId`, claiming `claimedBeneficiaryName` as the beneficiary (by default
- * the wallet owner's own name). Resolves once the organization's decision landed; where
- * it authorized the transfer, the USDC follows the response.
+ * the wallet owner's own name). `presentation` is how much originator data the simulator
+ * presents: `full` (the default) or `partial`. Resolves once the organization's decision
+ * landed; where it authorized the transfer, the USDC follows the response.
  */
 export async function simulateTravelRuleInbound({
   toAccountId,
   network,
   claimedBeneficiaryName,
   mockedRiskStatus,
+  presentation,
 }: {
   toAccountId: string;
   network: TravelRuleNetwork;
   claimedBeneficiaryName?: string;
   mockedRiskStatus?: MockedRiskStatus;
+  presentation?: TravelRuleExchange["presentation"];
 }): Promise<{ paymentId: string; travelRule: TravelRuleExchange }> {
   // Allows for clock skew between this machine and the platform.
   const searchFrom = new Date(Date.now() - 5 * 60_000).toISOString();
@@ -130,6 +133,7 @@ export async function simulateTravelRuleInbound({
       network,
       claimed_beneficiary_name: claimedBeneficiaryName,
       mocked_risk_status: mockedRiskStatus,
+      presentation,
     },
     { idempotencyKey: crypto.randomUUID() },
   );
