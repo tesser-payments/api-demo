@@ -1,6 +1,7 @@
 import { createCounterpartyBank, createUnmanagedWallet, findCounterpartyAccount } from "../../src/api/accounts.ts";
 import { createBusinessCounterparty, createIndividualCounterparty } from "../../src/api/entities.ts";
 import { runKotlinSigner, SIGNING_VARIABLES } from "../../src/setup/kotlin-signer.ts";
+import { POLYGON_AMOY_TRANSFER } from "../../src/testing/unsigned-transaction.ts";
 
 export function requireEnv(name: string): string {
   const value = process.env[name];
@@ -15,7 +16,7 @@ export async function requireKotlinSigner(): Promise<void> {
     await runKotlinSigner("sign-step", {
       id: "preflight",
       transferId: "preflight",
-      unsignedTransaction: "0x02",
+      unsignedTransaction: POLYGON_AMOY_TRANSFER.unsignedTransaction,
       signWith: "0x0000000000000000000000000000000000000000",
       network: "POLYGON_AMOY",
     });
