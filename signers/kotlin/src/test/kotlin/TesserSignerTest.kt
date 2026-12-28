@@ -5,6 +5,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -23,12 +24,18 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class TesserSignerTest {
+    // A token transfer on Polygon Amoy (chain 80002): the SDK decodes it and checks its chain.
+    private val transferData =
+        "0xa9059cbb00000000000000000000000000000000000000000000000000000000000000a300000000000000000000000000000000000000000000000000000000000186a0"
+    private val unsignedTransfer =
+        "0x02f8708301388280843b9aca008477359400830186a09400000000000000000000000000000000000000a280b844a9059cbb00000000000000000000000000000000000000000000000000000000000000a300000000000000000000000000000000000000000000000000000000000186a0c0"
+
     private val step =
         """
         {
           "id": "step-1",
           "transferId": "payment-1",
-          "unsignedTransaction": "0x02f00189",
+          "unsignedTransaction": "$unsignedTransfer",
           "signWith": "0x00000000000000000000000000000000000000a1",
           "network": "POLYGON_AMOY"
         }
@@ -53,16 +60,19 @@ class TesserSignerTest {
     }
 
     @Test
-    fun `sign-step stamps a sign-transaction activity for the step's transaction and wallet`() {
+    fun `sign-step stamps a sponsored send of the step's call from its wallet`() {
         val envelope = decode(runBlocking { runCommand("sign-step", step, signingEnv) })
 
         val body = Json.parseToJsonElement(envelope.string("body")).jsonObject
         val parameters = body.getValue("parameters").jsonObject
-        assertEquals("ACTIVITY_TYPE_SIGN_TRANSACTION_V2", body.string("type"))
+        val call = parameters.getValue("calls").jsonArray.single().jsonObject
+        assertEquals("ACTIVITY_TYPE_ETH_SEND_TRANSACTION_V2", body.string("type"))
         assertEquals("sub-org-1", body.string("organizationId"))
-        assertEquals("0x02f00189", parameters.string("unsignedTransaction"))
-        assertEquals("0x00000000000000000000000000000000000000a1", parameters.string("signWith"))
-        assertEquals("TRANSACTION_TYPE_ETHEREUM", parameters.string("type"))
+        assertEquals("0x00000000000000000000000000000000000000a1", parameters.string("from"))
+        assertEquals("eip155:80002", parameters.string("caip2"))
+        assertEquals("true", parameters.string("sponsor"))
+        assertEquals("0x00000000000000000000000000000000000000a2", call.string("to"))
+        assertEquals(transferData, call.string("data"))
         assertEquals(publicKey, stampPublicKey(envelope))
     }
 
@@ -125,7 +135,7 @@ class TesserSignerTest {
 
     @Test
     fun `names the step field that is null`() {
-        val withNullTransaction = step.replace(""""0x02f00189"""", "null")
+        val withNullTransaction = step.replace(""""$unsignedTransfer"""", "null")
         val error =
             assertFailsWith<IllegalArgumentException> {
                 runBlocking { runCommand("sign-step", withNullTransaction, signingEnv) }

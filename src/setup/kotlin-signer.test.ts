@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { authenticate } from "../client.ts";
 import { throwawayApiKey } from "../testing/api-key.ts";
+import { POLYGON_AMOY_TRANSFER } from "../testing/unsigned-transaction.ts";
 import type { Payment, Step } from "../types.ts";
 import { createWalletWithKotlinSdk, KOTLIN_SIGNER, SIGNING_VARIABLES, signWithKotlinSdk } from "./kotlin-signer.ts";
 
@@ -16,7 +17,7 @@ const step: Step = {
   },
   actual: { from: leg, to: leg },
   status: "signature_requested",
-  unsigned_transaction: "0x02f00189",
+  unsigned_transaction: POLYGON_AMOY_TRANSFER.unsignedTransaction,
   created_at: "",
   updated_at: "",
 };
@@ -128,10 +129,14 @@ describe.skipIf(!signerBuilt && !process.env.REQUIRE_KOTLIN_SIGNER)("the Kotlin 
 
     expect(requests).toEqual([{ method: "GET", path: "/v1/accounts/source-wallet" }]);
     const { body, stampPublicKey } = decodeSignature(signature);
-    expect(body.type).toBe("ACTIVITY_TYPE_SIGN_TRANSACTION_V2");
+    expect(body.type).toBe("ACTIVITY_TYPE_ETH_SEND_TRANSACTION_V2");
     expect(body.organizationId).toBe("sub-org-1");
-    expect(body.parameters.unsignedTransaction).toBe("0x02f00189");
-    expect(body.parameters.signWith).toBe("0x00000000000000000000000000000000000000a1");
+    expect(body.parameters).toEqual({
+      from: "0x00000000000000000000000000000000000000a1",
+      caip2: "eip155:80002",
+      sponsor: true,
+      calls: [{ to: POLYGON_AMOY_TRANSFER.to, data: POLYGON_AMOY_TRANSFER.data }],
+    });
     expect(stampPublicKey).toBe(publicKey);
   });
 
